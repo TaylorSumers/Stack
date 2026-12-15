@@ -7,7 +7,6 @@
 #include "stack.h"
 #include "../include/stack.h"
 
-const StackElem POISON = 666;
 const char* DUMP_DIR = "dumps";
 static size_t g_dump_counter = 0;
 
@@ -25,6 +24,7 @@ static int CreateDumpDir() {
   return EXIT_SUCCESS;
 }
 
+#ifdef STKDEBUG
 static int AppendToFile(const Stack* stack, const char* timestamp, const char* file, const char* func, DumpMode dump_mode) {
   char dump_path[32];
   snprintf(dump_path, sizeof(dump_path), "%s/%s.txt", DUMP_DIR, timestamp);
@@ -51,8 +51,10 @@ static int AppendToFile(const Stack* stack, const char* timestamp, const char* f
 
   return EXIT_SUCCESS;
 }
+#endif
 
 void StackDump(const Stack* stack, const char* file, const char* func, DumpMode dump_mode) {
+#ifdef STKDEBUG
   static char timestamp[32];
   if (g_dump_counter == 0) {
     GetTimestamp(timestamp, sizeof(timestamp));
@@ -64,4 +66,5 @@ void StackDump(const Stack* stack, const char* file, const char* func, DumpMode 
 
   AppendToFile(stack, timestamp, file, func, dump_mode);
   g_dump_counter++;
+#endif
 }

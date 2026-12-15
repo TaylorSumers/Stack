@@ -1,18 +1,26 @@
 #ifndef STACK_H
 #define STACK_H
 
-#define STKDEBUG 1
-
 #include <stddef.h>
+#include <stdint.h>
+
+#define STKDEBUG
+#define CANARY_PROTECTION
+#define HASH_PROTECTION
+#define AUTO_DUMP
 
 #ifdef STKDEBUG
-#define ON_DBG(...) __VA_ARGS__
-#else
-#define ON_DBG(...)
+    #define ON_DBG(...) __VA_ARGS__
+    #else
+    #define ON_DBG(...)
 #endif
 
 typedef int StackElem;
 extern const StackElem POISON;
+#ifdef CANARY_PROTECTION
+    extern const StackElem CANARY;
+#endif
+
 
 typedef enum DumpMode {
     FIELDS_ONLY,
@@ -26,6 +34,12 @@ typedef struct Stack{
     const char* func;
     int line;
 #endif
+
+#ifdef HASH_PROTECTION
+    uint64_t data_hash;
+    uint64_t meta_hash;
+#endif
+
     StackElem* buffer;
     size_t head;
     size_t capacity;
@@ -37,16 +51,16 @@ int StackVerify(const Stack* stack);
 
 void StackDtor(Stack* stack);
 
-int StackCtor(Stack* out_stack, const StackElem* values, size_t len ON_DBG(, const char* name, const char* file, const char* func, int line));
+int StackCtor(Stack* out_stack, const StackElem* values, size_t values_size ON_DBG(, const char* name, const char* file, const char* func, int line));
 
 int StackPush(Stack* stack, StackElem value);
 
-void StackPop(Stack* stack);
+int StackPop(Stack* stack);
 
 bool StackTop(const Stack* stack, StackElem* out_value);
 
 size_t StackSize(const Stack* stack);
 
-void StackClear(Stack* stack);
+int StackClear(Stack* stack);
 
-#endif
+#endif //STACK_H
