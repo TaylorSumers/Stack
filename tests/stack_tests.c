@@ -14,7 +14,6 @@ static bool TestStackCtor(void) {
   StackElem values[] = {10, -1, 30};
   const size_t count = sizeof(values) / sizeof(values[0]);
   const int ctor_result = TEST_STACK_CTOR(stack, values, count);
-  StackElem actual = 0;
 
   TEST_CHECK(ctor_result == EXIT_SUCCESS);
   TEST_CHECK(StackSize(&stack) == count);
@@ -108,7 +107,6 @@ static bool TestStackClear(void) {
   const StackElem values[] = {10, -1, 30};
   const size_t count = sizeof(values) / sizeof(values[0]);
   const int ctor_result = TEST_STACK_CTOR(stack, values, count);
-  StackElem actual = 0;
 
   TEST_CHECK(ctor_result == EXIT_SUCCESS);
   TEST_CHECK(StackClear(&stack) == EXIT_SUCCESS);
@@ -169,14 +167,14 @@ cleanup:
 
 int main(void) {
   const TestCase tests[] = {
-    // {"StackCtor", TestStackCtor},
-    // {"StackPush", TestStackPush},
-    // {"StackTop", TestStackTop},
-    // {"StackPop", TestStackPop},
-    // {"StackSize", TestStackSize},
-    // {"StackClear", TestStackClear},
+    {"StackCtor", TestStackCtor},
+    {"StackPush", TestStackPush},
+    {"StackTop", TestStackTop},
+    {"StackPop", TestStackPop},
+    {"StackSize", TestStackSize},
+    {"StackClear", TestStackClear},
     {"Growth preserves LIFO order", TestStackGrowthPreservesLifo},
-    //{"StackCtor rejects SIZE_MAX", TestStackCtorRejectsOversizedInput},
+    {"StackCtor rejects SIZE_MAX", TestStackCtorRejectsOversizedInput},
   };
 
   return TestRun(tests, sizeof(tests) / sizeof(tests[0]));

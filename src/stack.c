@@ -4,11 +4,9 @@
 #include "stack.h"
 #include "stack_hash.h"
 
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
-#include <time.h>
 
 
 
@@ -27,16 +25,43 @@
 #endif
 
 #ifdef CANARY_PROTECTION
-    const size_t MAX_STACK_CAPACITY = SIZE_MAX / sizeof(StackElem) - 2;
+    static constexpr size_t GUARD_CELLS_PER_SIDE = 1;
+    const StackElem CANARY = -666;
 #else
-    const size_t MAX_STACK_CAPACITY = SIZE_MAX / sizeof(StackElem);
+    static constexpr size_t GUARD_CELLS_PER_SIDE = 0;
 #endif
+
+
+
+
 
 const StackElem POISON = 666;
-#ifdef CANARY_PROTECTION
-    const StackElem CANARY = -666;
-#endif
+const size_t MAX_STACK_CAPACITY = SIZE_MAX / sizeof(StackElem) - 2 * GUARD_CELLS_PER_SIDE;
 
+static bool StackStorageSize(size_t capacity, size_t* bytes) {
+    assert(bytes);
+    if (capacity > MAX_STACK_CAPACITY) {
+        return false;
+    }
+
+    size_t cells = capacity + 2 * GUARD_CELLS_PER_SIDE;
+    *bytes = (cells == 0 ? 1 : cells) * sizeof(StackElem);
+    return true;
+}
+
+static StackElem* StackStorageInit(StackElem* raw, size_t capacity) {
+    assert(raw);
+#ifdef CANARY_PROTECTION
+    raw[0] = CANARY;
+    raw[GUARD_CELLS_PER_SIDE + capacity] = CANARY;
+#endif
+    return raw + GUARD_CELLS_PER_SIDE;
+}
+
+static StackElem* StackStorageBase(StackElem* buffer) {
+    assert(buffer);
+    return buffer - GUARD_CELLS_PER_SIDE;
+}
 
 static void PrintError(char* file, int line, char* error){
     assert(file);
@@ -47,25 +72,19 @@ static void PrintError(char* file, int line, char* error){
 
 static int StackRealloc(Stack* stack, size_t new_capacity) {
     assert(stack);
-    StackElem* old_buffer = stack->buffer;
-    size_t new_buffer_size = new_capacity;
-#ifdef CANARY_PROTECTION
-    old_buffer--;
-    new_buffer_size += 2;
-#endif
 
-    StackElem* new_buffer = (StackElem*)realloc(old_buffer, new_buffer_size * sizeof(StackElem));
-    if (new_buffer == NULL) {
-        PrintError(__FILE__, __LINE__, "realloc failed");
+    size_t bytes = 0;
+    if (!StackStorageSize(new_capacity, &bytes)) {
+        PrintError(__FILE__, __LINE__, "stack is too large");
         return EXIT_FAILURE;
     }
 
-#ifdef CANARY_PROTECTION
-    new_buffer[0] = CANARY;
-    new_buffer[new_buffer_size - 1] = CANARY;
-    new_buffer++;
-#endif
-
+    StackElem* raw = (StackElem*)realloc(StackStorageBase(stack->buffer), bytes);
+    if (raw == NULL) {
+        PrintError(__FILE__, __LINE__, "realloc failed");
+        return EXIT_FAILURE;
+    }
+    StackElem* new_buffer = StackStorageInit(raw, new_capacity);
     for (size_t i = stack->head; i < new_capacity; i++) {
         new_buffer[i] = POISON;
     }
@@ -73,7 +92,6 @@ static int StackRealloc(Stack* stack, size_t new_capacity) {
     stack->capacity = new_capacity;
     stack->buffer = new_buffer;
 
-    STACK_AUTO_DUMP(stack);
     return EXIT_SUCCESS;
 }
 
@@ -94,16 +112,13 @@ int StackVerify(const Stack* stack) {
         return EXIT_FAILURE;
     }
 
-#ifdef CANARY_PROTECTION
-    assert(stack->buffer);
-    size_t real_buffer_size = _msize(stack->buffer - 1) / sizeof(StackElem) - 2;
-#else
-    size_t real_buffer_size = _msize(stack->buffer) / sizeof(StackElem);
-#endif
-
-    if (real_buffer_size != stack->capacity) {
+    StackElem* raw = StackStorageBase(stack->buffer);
+    size_t bytes = _msize(raw);
+    size_t expected_bytes = 0;
+    StackStorageSize(stack->capacity, &expected_bytes);
+    if (bytes != expected_bytes) {
         StackDump(stack, __FILE__, __func__, FIELDS_ONLY);
-        sprintf(error_buffer, "stack.capacity=%zu is not equal to buffer size=%zu", stack->capacity, real_buffer_size);
+        sprintf(error_buffer, "bytes=%zu is not equal to expected_bytes=%zu", bytes, expected_bytes);
         PrintError(__FILE__, __LINE__, error_buffer);
         return EXIT_FAILURE;
     }
@@ -115,7 +130,7 @@ int StackVerify(const Stack* stack) {
     }
 
 #ifdef CANARY_PROTECTION
-    if (*(stack->buffer - 1) != CANARY || stack->buffer[stack->capacity] != CANARY) {
+    if (raw[0] != CANARY || raw[stack->capacity + 1] != CANARY) {
         StackDump(stack, __FILE__, __func__, WITH_ELEMENTS);
         PrintError(__FILE__, __LINE__, "Canary protection error: canary not found before or after stack buffer");
         return EXIT_FAILURE;
@@ -141,28 +156,20 @@ int StackCtor(Stack* out_stack, const StackElem* values, size_t values_size ON_D
     out_stack->line = line;
 #endif
 
-    size_t buffer_size = values_size;
-    if (buffer_size > MAX_STACK_CAPACITY) {
+    size_t bytes = 0;
+    if (!StackStorageSize(values_size, &bytes)) {
         PrintError(__FILE__, __LINE__, "stack is too large");
         return EXIT_FAILURE;
     }
-#ifdef CANARY_PROTECTION
-    buffer_size += 2;
-#endif
 
 
-    StackElem* buffer = (StackElem*)malloc(buffer_size * sizeof(StackElem));
-    if (buffer == NULL) {
+    StackElem* raw = (StackElem*)malloc(bytes);
+    if (raw == NULL) {
         PrintError(__FILE__, __LINE__, "memory allocation error");
         return EXIT_FAILURE;
     }
 
-
-#ifdef CANARY_PROTECTION
-    buffer[0] = CANARY;
-    buffer[buffer_size - 1] = CANARY;
-    buffer++;
-#endif
+    StackElem* buffer = StackStorageInit(raw, values_size);
     if (values_size != 0) {
         memcpy(buffer, values, values_size * sizeof(StackElem));
     }
@@ -171,10 +178,7 @@ int StackCtor(Stack* out_stack, const StackElem* values, size_t values_size ON_D
     out_stack->capacity = values_size;
     out_stack->head = values_size;
 
-#ifdef HASH_PROTECTION
     SetStackHash(out_stack);
-#endif
-
     STACK_AUTO_DUMP(out_stack);
     return EXIT_SUCCESS;
 }
@@ -183,13 +187,7 @@ void StackDtor(Stack* stack) {
     assert(stack);
     STACK_AUTO_DUMP(stack);
 
-    StackElem* buffer = stack->buffer;
-
-#ifdef CANARY_PROTECTION
-    buffer--;
-#endif
-
-    free(buffer);
+    free(StackStorageBase(stack->buffer));
 }
 
 int StackPush(Stack* stack, StackElem value) {
